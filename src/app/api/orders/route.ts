@@ -107,10 +107,12 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
+    // Log the real cause server-side, but never echo internal exception text
+    // (missing env var names, raw upstream API bodies) back to the client.
     const message = err instanceof Error ? err.message : "moyasar_failed";
     log.error("orders_invoice_failed", { orderId: created.order.id, message });
     return NextResponse.json(
-      { error: "payment_failed", detail: message, orderId: created.order.id },
+      { error: "payment_failed", detail: "payment_provider_unavailable", orderId: created.order.id },
       { status: 502 },
     );
   }

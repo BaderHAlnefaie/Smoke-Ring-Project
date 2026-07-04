@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 
 const useEmailFallback = process.env.AUTH_FALLBACK_EMAIL === "true";
 
@@ -161,7 +162,5 @@ export async function verifyOtp(
     return { error: error.message, identifier, step: "verify" };
   }
 
-  const next = String(formData.get("next") ?? "/");
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  redirect(safeNext);
+  redirect(safeRedirectPath(formData.get("next")));
 }

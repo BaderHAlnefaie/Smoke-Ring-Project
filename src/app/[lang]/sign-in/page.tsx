@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getDictionary, isLocale } from "../dictionaries";
 import { getSessionUser } from "@/lib/auth/dal";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { SignInForm } from "./SignInForm";
 
 export default async function SignInPage({
@@ -12,8 +13,7 @@ export default async function SignInPage({
 
   const user = await getSessionUser();
   const sp = await searchParams;
-  const nextRaw = typeof sp.next === "string" ? sp.next : `/${lang}`;
-  const next = nextRaw.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : `/${lang}`;
+  const next = safeRedirectPath(sp.next, `/${lang}`);
 
   if (user) redirect(next);
 
