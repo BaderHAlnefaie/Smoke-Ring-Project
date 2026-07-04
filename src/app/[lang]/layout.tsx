@@ -27,6 +27,9 @@ const tajawal = Tajawal({
   subsets: ["arabic"],
   variable: "--font-arabic",
   display: "swap",
+  // English pages render almost no Arabic glyphs — let the browser fetch
+  // Tajawal on demand instead of preloading all three weights everywhere.
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -45,13 +48,16 @@ export default async function RootLayout({
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
 
-  const dict = await getDictionary(lang);
   const dir = lang === "ar" ? "rtl" : "ltr";
   const otherLocale = lang === "ar" ? "en" : "ar";
-  const user = await getSessionUser();
-  const staff = user ? await isStaffUser(user.id) : false;
-  const admin = user ? await isAdminUser(user.id) : false;
-  const truck = await fetchTruckStatus();
+  const [dict, user, truck] = await Promise.all([
+    getDictionary(lang),
+    getSessionUser(),
+    fetchTruckStatus(),
+  ]);
+  const [staff, admin] = user
+    ? await Promise.all([isStaffUser(user.id), isAdminUser(user.id)])
+    : [false, false];
 
   const isOpen = truck?.is_open ?? false;
   const wait = truck?.est_wait_minutes ?? 0;

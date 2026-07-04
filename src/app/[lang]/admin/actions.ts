@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { requireAdmin } from "@/lib/auth/dal";
 import {
   createMenuItem,
@@ -23,6 +23,11 @@ function done(lang: string): AdminActionState {
   revalidatePath(`/${lang}/admin`, "layout");
   return { ok: true };
 }
+/** Truck status is cached cross-request (see fetchTruckStatus) — bust it too. */
+function doneTruck(lang: string): AdminActionState {
+  updateTag("truck-status");
+  return done(lang);
+}
 
 // ---- Truck ----
 export async function setTruckOpen(open: boolean, lang: string): Promise<AdminActionState> {
@@ -32,7 +37,7 @@ export async function setTruckOpen(open: boolean, lang: string): Promise<AdminAc
   } catch (e) {
     return fail(e);
   }
-  return done(lang);
+  return doneTruck(lang);
 }
 
 export async function setTruckScheduled(scheduled: boolean, lang: string): Promise<AdminActionState> {
@@ -42,7 +47,7 @@ export async function setTruckScheduled(scheduled: boolean, lang: string): Promi
   } catch (e) {
     return fail(e);
   }
-  return done(lang);
+  return doneTruck(lang);
 }
 
 export async function setTruckWait(mins: number, lang: string): Promise<AdminActionState> {
@@ -53,7 +58,7 @@ export async function setTruckWait(mins: number, lang: string): Promise<AdminAct
   } catch (e) {
     return fail(e);
   }
-  return done(lang);
+  return doneTruck(lang);
 }
 
 export async function setOpeningHours(
@@ -69,7 +74,7 @@ export async function setOpeningHours(
   } catch (e) {
     return fail(e);
   }
-  return done(lang);
+  return doneTruck(lang);
 }
 
 // ---- Menu ----
