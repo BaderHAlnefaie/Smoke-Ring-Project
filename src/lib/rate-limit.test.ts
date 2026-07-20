@@ -25,11 +25,15 @@ import { log } from "@/lib/log";
 const warn = vi.mocked(log.warn);
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  // Re-establish implementations: clearAllMocks wipes recorded calls, and any
-  // `mockResolvedValueOnce` queued by a prior test, but not base implementations.
+  // mockReset, not clearAllMocks: clearAllMocks wipes recorded calls but leaves
+  // an unconsumed `mockResolvedValueOnce` queued, which would then leak into the
+  // next test. Reset drains that queue, so implementations are re-established
+  // from scratch below.
+  mockRpc.mockReset();
+  mockCreateAdminClient.mockReset();
   mockCreateAdminClient.mockReturnValue({ rpc: mockRpc });
   mockRpc.mockResolvedValue({ data: true, error: null });
+  vi.mocked(log.warn).mockClear();
 });
 
 describe("rateLimit — allow/deny semantics", () => {
@@ -158,21 +162,33 @@ describe("rateLimit — null/undefined RPC responses", () => {
     await expect(rateLimit("orders:u1", { max: 10, windowSeconds: 60 })).resolves.toBe(true);
   });
 
-  it("KNOWN GAP: a null response ALLOWS even on a failClosed rule — not desired behaviour", async () => {
-    // `failClosed` is only consulted on the error/throw branches; the
-    // `data !== false` check at rate-limit.ts:45 has no failClosed awareness.
-    // So if rate_limit_hit is dropped, renamed, or its signature drifts such that
-    // it returns null WITHOUT setting `error`, the OTP paths in
-    // src/app/[lang]/sign-in/actions.ts silently stop throttling — the exact
-    // outcome failClosed exists to prevent.
-    //
-    // This test pins current behaviour so the gap is visible, NOT because it is
-    // correct. A fix would be `failClosed ? data === true : data !== false`.
-    // Deliberately out of scope here: this milestone adds tests only.
+  // KNOWN GAP — `failClosed` is only consulted on the error/throw branches; the
+  // `data !== false` check at rate-limit.ts:43 has no failClosed awareness. A
+  // null that arrives WITHOUT an `error` set therefore allows the request on the
+  // OTP paths (src/app/[lang]/sign-in/actions.ts:83-88), which is the outcome
+  // failClosed exists to prevent.
+  //
+  // Reachability is narrow: PostgREST sets `error` (PGRST202) for a missing or
+  // mismatched RPC, and migration 0004's `rate_limit_hit` is `returns boolean`
+  // ending in `return v_count <= p_max`, so it cannot currently return null. The
+  // live route is a future migration making the return nullable.
+  //
+  // Fixing it is out of scope for a tests-only milestone; a fix would be
+  // `failClosed ? data === true : data !== false`. Two tests below: one pins
+  // today's behaviour so a change is never silent, one declares the behaviour we
+  // actually want and is marked `.fails` so it stops failing once fixed.
+  it("pins current behaviour: a null response allows even on a failClosed rule", async () => {
     mockRpc.mockResolvedValue({ data: null, error: null });
     await expect(
       rateLimit("otp:user@example.com", { max: 5, windowSeconds: 600, failClosed: true }),
     ).resolves.toBe(true);
+  });
+
+  it.fails("DESIRED: a null response should deny on a failClosed rule", async () => {
+    mockRpc.mockResolvedValue({ data: null, error: null });
+    await expect(
+      rateLimit("otp:user@example.com", { max: 5, windowSeconds: 600, failClosed: true }),
+    ).resolves.toBe(false);
   });
 });
 
@@ -203,6 +219,8 @@ describe("clientIp", () => {
   });
 
   it("falls back to x-real-ip when x-forwarded-for is absent", () => {
+    // The .trim() on this branch is defensive only — Headers strips leading and
+    // trailing whitespace (and tabs) on construction, so it is unreachable.
     expect(withHeaders({ "x-real-ip": "198.51.100.9" })).toBe("198.51.100.9");
   });
 
@@ -225,15 +243,22 @@ describe("clientIp", () => {
     expect(withHeaders({})).toBe("unknown");
   });
 
-  it("KNOWN GAP: a comma-only x-forwarded-for yields an empty-string key", () => {
-    // "," survives Headers normalisation, so split(",")[0].trim() is "" and the
-    // early return at rate-limit.ts:57 skips the x-real-ip fallback entirely.
-    // Every request sending it shares one rate-limit bucket keyed on "" — and on
-    // the failClosed OTP paths that shared bucket produces hard denials.
-    // Pinned to make the defect visible; fixing it is out of scope for a
-    // tests-only milestone.
+  // KNOWN GAP — "," survives Headers normalisation, so split(",")[0].trim() is ""
+  // and the truthiness check at rate-limit.ts:57 has already passed, skipping the
+  // x-real-ip fallback. Every request sending it shares one bucket keyed on ""
+  // — and on the failClosed OTP paths a shared bucket produces hard denials for
+  // unrelated users. Fixing it is out of scope for a tests-only milestone.
+  it("pins current behaviour: a comma-only x-forwarded-for yields an empty-string key", () => {
     expect(withHeaders({ "x-forwarded-for": "," })).toBe("");
     expect(withHeaders({ "x-forwarded-for": ", 203.0.113.5" })).toBe("");
+    // and it does so even when a usable x-real-ip is present
+    expect(withHeaders({ "x-forwarded-for": ",", "x-real-ip": "198.51.100.9" })).toBe("");
+  });
+
+  it.fails("DESIRED: an unusable x-forwarded-for should fall back to x-real-ip", () => {
+    expect(withHeaders({ "x-forwarded-for": ",", "x-real-ip": "198.51.100.9" })).toBe(
+      "198.51.100.9",
+    );
   });
 
   it("KNOWN GAP: ports are not stripped, so port rotation fragments the bucket", () => {
