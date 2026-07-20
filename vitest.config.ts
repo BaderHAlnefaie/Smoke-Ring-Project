@@ -5,10 +5,14 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      // Test-runner only — lets `server-only` modules be unit tested. The real
+      // client/server boundary is still enforced by Next at build time.
+      "server-only": fileURLToPath(new URL("./test/stubs/server-only.ts", import.meta.url)),
     },
   },
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    setupFiles: ["./test/setup.ts"],
   },
 });
