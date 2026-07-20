@@ -45,3 +45,7 @@ supabase/.branches/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Claude Code local/agent state
+.claude/*
+!.claude/settings.json
